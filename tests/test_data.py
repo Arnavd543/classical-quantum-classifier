@@ -1,7 +1,5 @@
 """Offline unit tests for src/data.py (B1 & B5)."""
 
-from __future__ import annotations
-
 import io
 from pathlib import Path
 import sys
@@ -20,12 +18,6 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 from src.data import _load_qm7_mat, load_qm7_dataset
-
-
-def _write_mat_bytes(X: np.ndarray, T: np.ndarray) -> bytes:
-    buf = io.BytesIO()
-    scipy.io.savemat(buf, {"X": X, "T": T})
-    return buf.getvalue()
 
 
 class TestDataLoading(unittest.TestCase):
@@ -74,7 +66,9 @@ class TestDataLoading(unittest.TestCase):
         rng = np.random.default_rng(1)
         X = rng.normal(size=(40, 10))
         T = rng.normal(size=(40, 1))
-        mat_bytes = _write_mat_bytes(X, T)
+        buf = io.BytesIO()
+        scipy.io.savemat(buf, {"X": X, "T": T})
+        mat_bytes = buf.getvalue()
 
         with tempfile.TemporaryDirectory() as tmpdir:
             dest = Path(tmpdir) / "nested" / "qm7.mat"
@@ -104,10 +98,10 @@ class TestDataLoading(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             dest = Path(tmpdir) / "qm7.mat"
 
-            def failing_urlopen(url, timeout=30.0):
-                raise urllib.error.URLError("offline")
-
-            with patch("src.data.urllib.request.urlopen", side_effect=failing_urlopen):
+            with patch(
+                "src.data.urllib.request.urlopen",
+                side_effect=urllib.error.URLError("offline"),
+            ):
                 with self.assertRaises(RuntimeError):
                     load_qm7_dataset(
                         data_path=dest,

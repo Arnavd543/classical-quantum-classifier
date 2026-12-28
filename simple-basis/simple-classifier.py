@@ -17,15 +17,7 @@ def circuit(weights, x):
     return qml.expval(0.5 * (qml.PauliZ(0) + qml.PauliZ(1)))
 
 
-def quantum_model(weights, x):
-    """Evaluate the variational quantum circuit."""
-    return circuit(weights, x)
-
-
-def mse_loss(weights, X_batch, y_batch):
-    """Mean squared error between circuit predictions in [-1, 1] and {-1, +1} targets."""
-    preds = quantum_model(weights, X_batch)
-    return np.mean((preds - y_batch) ** 2)
+quantum_model = circuit
 
 
 def load_moons_data(n_samples=200, noise=0.1, test_size=0.2, random_state=42):
@@ -70,7 +62,7 @@ def train(
             X_batch = np.array(X_train[batch_idx], dtype=float, requires_grad=False)
             y_batch = y_train_pm[batch_idx]
             weights, cost = opt.step_and_cost(
-                lambda w: mse_loss(w, X_batch, y_batch),
+                lambda w: np.mean((quantum_model(w, X_batch) - y_batch) ** 2),
                 weights,
             )
             batch_costs.append(float(cost))

@@ -1,7 +1,5 @@
 """Offline unit tests for simple-basis/simple-classifier.py (B2-B5)."""
 
-from __future__ import annotations
-
 import importlib.util
 from pathlib import Path
 import re
@@ -19,20 +17,16 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 CLASSIFIER_PATH = REPO_ROOT / "simple-basis" / "simple-classifier.py"
 
 
-def _load_classifier_module():
-    spec = importlib.util.spec_from_file_location("simple_classifier", CLASSIFIER_PATH)
-    module = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
-    spec.loader.exec_module(module)
-    return module
-
-
 class TestSimpleClassifier(unittest.TestCase):
     """Tests for quantum circuit gradients, bounds, batching, leakage, and training."""
 
     @classmethod
     def setUpClass(cls):
-        cls.mod = _load_classifier_module()
+        spec = importlib.util.spec_from_file_location("simple_classifier", CLASSIFIER_PATH)
+        module = importlib.util.module_from_spec(spec)
+        assert spec.loader is not None
+        spec.loader.exec_module(module)
+        cls.mod = module
 
     def test_gradients_nonzero_for_all_weights_and_both_inputs(self):
         rng = np.random.default_rng(123)

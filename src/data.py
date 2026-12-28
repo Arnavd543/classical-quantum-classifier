@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import shutil
 import tempfile
 import urllib.request
 import warnings
@@ -22,38 +23,29 @@ QM7_URLS = (
 DEFAULT_QM7_PATH = Path(__file__).resolve().parent.parent / "data" / "qm7.mat"
 
 
-def _download_qm7(
-    dest_path: Path,
-    urls: tuple[str, ...] = QM7_URLS,
-    timeout: float = 30.0,
-) -> Path:
+def _download_qm7(dest_path: Path) -> None:
     """Download the QM7 .mat dataset atomically to dest_path."""
-    dest_path = Path(dest_path)
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     last_exc: Exception | None = None
 
-    for url in urls:
+    for url in QM7_URLS:
         tmp_path: Path | None = None
         try:
-            with urllib.request.urlopen(url, timeout=timeout) as response:
+            with urllib.request.urlopen(url, timeout=30.0) as response:
                 with tempfile.NamedTemporaryFile(
                     dir=dest_path.parent, delete=False, suffix=".tmp"
                 ) as tmp_file:
                     tmp_path = Path(tmp_file.name)
-                    while True:
-                        chunk = response.read(65536)
-                        if not chunk:
-                            break
-                        tmp_file.write(chunk)
+                    shutil.copyfileobj(response, tmp_file)
             os.replace(tmp_path, dest_path)
-            return dest_path
+            return
         except Exception as exc:
             last_exc = exc
-            if tmp_path is not None and tmp_path.exists():
+            if tmp_path is not None:
                 tmp_path.unlink(missing_ok=True)
 
     raise RuntimeError(
-        f"Failed to download QM7 dataset from all mirrors: {urls}"
+        f"Failed to download QM7 dataset from all mirrors: {QM7_URLS}"
     ) from last_exc
 
 
@@ -98,31 +90,19 @@ def load_qm7_dataset(
 
     target_path = Path(data_path) if data_path is not None else DEFAULT_QM7_PATH
 
-    if target_path.exists():
-        X, y = _load_qm7_mat(target_path)
-    elif download:
-        try:
+    try:
+        if not target_path.exists():
+            if not download:
+                raise FileNotFoundError(
+                    f"QM7 dataset not found at {target_path} and download=False."
+                )
             _download_qm7(target_path)
-            X, y = _load_qm7_mat(target_path)
-        except RuntimeError as exc:
-            if allow_synthetic_fallback:
-                warnings.warn(
-                    f"QM7 download failed ({exc}); using synthetic regression fallback.",
-                    RuntimeWarning,
-                    stacklevel=2,
-                )
-                X, y = make_regression(
-                    n_samples=200,
-                    n_features=529,
-                    noise=1.0,
-                    random_state=random_state,
-                )
-            else:
-                raise
-    elif allow_synthetic_fallback:
+        X, y = _load_qm7_mat(target_path)
+    except (RuntimeError, FileNotFoundError) as exc:
+        if not allow_synthetic_fallback:
+            raise
         warnings.warn(
-            f"QM7 file not found at {target_path} with download=False; "
-            "using synthetic regression fallback.",
+            f"QM7 unavailable ({exc}); using synthetic regression fallback.",
             RuntimeWarning,
             stacklevel=2,
         )
@@ -131,10 +111,6 @@ def load_qm7_dataset(
             n_features=529,
             noise=1.0,
             random_state=random_state,
-        )
-    else:
-        raise FileNotFoundError(
-            f"QM7 dataset not found at {target_path} and download=False."
         )
 
     # Split before scaling to prevent test/validation statistics leaking into training.
@@ -147,20 +123,18 @@ def load_qm7_dataset(
     )
 
     scaler = StandardScaler()
-    X_train_scaled = scaler.fit_transform(X_train)
-    X_val_scaled = scaler.transform(X_val)
-    X_test_scaled = scaler.transform(X_test)
-
-    X_train_t = torch.tensor(X_train_scaled, dtype=torch.float32)
-    y_train_t = torch.tensor(y_train, dtype=torch.float32)
-    X_val_t = torch.tensor(X_val_scaled, dtype=torch.float32)
-    y_val_t = torch.tensor(y_val, dtype=torch.float32)
-    X_test_t = torch.tensor(X_test_scaled, dtype=torch.float32)
-    y_test_t = torch.tensor(y_test, dtype=torch.float32)
-
-    if return_scaler:
-        return X_train_t, y_train_t, X_val_t, y_val_t, X_test_t, y_test_t, scaler
-    return X_train_t, y_train_t, X_val_t, y_val_t, X_test_t, y_test_t
+    tensors = tuple(
+        torch.tensor(arr, dtype=torch.float32)
+        for arr in (
+            scaler.fit_transform(X_train),
+            y_train,
+            scaler.transform(X_val),
+            y_val,
+            scaler.transform(X_test),
+            y_test,
+        )
+    )
+    return (*tensors, scaler) if return_scaler else tensors
 
 
 if __name__ == "__main__":
